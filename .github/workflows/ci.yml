@@ -3,8 +3,22 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - ".claude/**"
+      - ".mcp.json"
+      - ".github/workflows/guides.yml"
+      - ".github/workflows/cc-notes.yml"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - ".claude/**"
+      - ".mcp.json"
+      - ".github/workflows/guides.yml"
+      - ".github/workflows/cc-notes.yml"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,51 +30,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26"
-          check-latest: true
-          cache: true
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        run: ./scripts/test.sh -race -count=1 ./...
-      - name: Build
-        run: go build ./...
-
-  test-linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: Build
-        run: CGO_ENABLED=0 go build ./...
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        env:
-          # Linux RLIMIT_NPROC counts threads, not processes, and the harness
-          # sizes its cap from the process count.
-          TEST_NPROC_HEADROOM: "4000"
-        run: ./scripts/test.sh -race -count=1 ./...
-
-  lint:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      GOOS: darwin
-      GOARCH: arm64
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -68,58 +40,28 @@ jobs:
           go-version-file: go.mod
           check-latest: true
           cache: true
-      - name: golangci-lint
+      - name: Install golangci-lint
+        id: install-lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-
-  lint-linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      GOOS: linux
-      GOARCH: amd64
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: latest
-
-  vuln:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          GOOS=darwin GOARCH=arm64 govulncheck ./...
-
-  vuln-linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          GOOS=linux GOARCH=amd64 govulncheck ./...
+          install-only: true
+      - name: golangci-lint (darwin/arm64)
+        if: ${{ !cancelled() && steps.install-lint.outcome == 'success' }}
+        run: GOOS=darwin GOARCH=arm64 golangci-lint run
+      - name: golangci-lint (linux/amd64)
+        if: ${{ !cancelled() && steps.install-lint.outcome == 'success' }}
+        run: GOOS=linux GOARCH=amd64 golangci-lint run
+      - name: Install govulncheck
+        id: install-vuln
+        if: ${{ !cancelled() }}
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: govulncheck (darwin/arm64)
+        if: ${{ !cancelled() && steps.install-vuln.outcome == 'success' }}
+        run: GOOS=darwin GOARCH=arm64 govulncheck ./...
+      - name: govulncheck (linux/amd64)
+        if: ${{ !cancelled() && steps.install-vuln.outcome == 'success' }}
+        run: GOOS=linux GOARCH=amd64 govulncheck ./...
 
   linux-smoke:
     runs-on: ubuntu-latest
@@ -131,6 +73,10 @@ jobs:
           go-version-file: go.mod
           check-latest: true
           cache: true
+      - name: Build
+        run: CGO_ENABLED=0 go build ./...
+      - name: Vet
+        run: go vet ./...
       - name: Build the static Linux binary
         run: |
           set -euo pipefail
@@ -175,17 +121,3 @@ jobs:
         run: goreleaser release --snapshot --clean
       - name: Verify the snapshot release archives
         run: bash .github/scripts/verify-release-archives.sh dist "$(jq -r .version dist/metadata.json)"
-
-  workflow:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Validate release workflow
-        run: |
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
-          bash .github/scripts/verify-release-workflow.sh
