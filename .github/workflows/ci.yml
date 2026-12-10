@@ -3,8 +3,22 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - ".claude/**"
+      - ".mcp.json"
+      - ".github/workflows/guides.yml"
+      - ".github/workflows/cc-notes.yml"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - ".claude/**"
+      - ".mcp.json"
+      - ".github/workflows/guides.yml"
+      - ".github/workflows/cc-notes.yml"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -175,17 +189,3 @@ jobs:
         run: goreleaser release --snapshot --clean
       - name: Verify the snapshot release archives
         run: bash .github/scripts/verify-release-archives.sh dist "$(jq -r .version dist/metadata.json)"
-
-  workflow:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Validate release workflow
-        run: |
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
-          bash .github/scripts/verify-release-workflow.sh
