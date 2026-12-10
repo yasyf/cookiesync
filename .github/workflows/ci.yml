@@ -48,12 +48,9 @@ jobs:
       - name: Build
         run: go build ./...
 
-  lint:
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      GOOS: darwin
-      GOARCH: arm64
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -61,58 +58,28 @@ jobs:
           go-version-file: go.mod
           check-latest: true
           cache: true
-      - name: golangci-lint
+      - name: Install golangci-lint
+        id: install-lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-
-  lint-linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      GOOS: linux
-      GOARCH: amd64
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: latest
-
-  vuln:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          GOOS=darwin GOARCH=arm64 govulncheck ./...
-
-  vuln-linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          check-latest: true
-          cache: true
-      - name: govulncheck
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          GOOS=linux GOARCH=amd64 govulncheck ./...
+          install-only: true
+      - name: golangci-lint (darwin/arm64)
+        if: ${{ !cancelled() && steps.install-lint.outcome == 'success' }}
+        run: GOOS=darwin GOARCH=arm64 golangci-lint run
+      - name: golangci-lint (linux/amd64)
+        if: ${{ !cancelled() && steps.install-lint.outcome == 'success' }}
+        run: GOOS=linux GOARCH=amd64 golangci-lint run
+      - name: Install govulncheck
+        id: install-vuln
+        if: ${{ !cancelled() }}
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: govulncheck (darwin/arm64)
+        if: ${{ !cancelled() && steps.install-vuln.outcome == 'success' }}
+        run: GOOS=darwin GOARCH=arm64 govulncheck ./...
+      - name: govulncheck (linux/amd64)
+        if: ${{ !cancelled() && steps.install-vuln.outcome == 'success' }}
+        run: GOOS=linux GOARCH=amd64 govulncheck ./...
 
   linux-smoke:
     runs-on: ubuntu-latest
